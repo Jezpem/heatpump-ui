@@ -20,6 +20,8 @@ export type FlowTrv = {
   valve_pct: number | null;
   connected: boolean;
   hold_sec: number;
+  gateway_ip: string | null;
+  gateway_name: string | null;
   device_id?: string;
   cloud_id?: string;
   errors?: string[];

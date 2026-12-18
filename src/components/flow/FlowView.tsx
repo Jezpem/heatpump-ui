@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { FlowNode, Connector, Pill, type NodeTone } from "./FlowNode";
 import { RoomEditor, AutomationEditor, ZoneEditor } from "./Editors";
 import {
-  type FlowData, type FlowRoom, type FlowZone,
+  type FlowData, type FlowRoom, type FlowTrv, type FlowZone,
   ZONE_STEP_LABEL, ROOM_STEP_LABEL, zoneStepBlocksHeat, whyNotReaching,
   fmtTemp, fmtTime, fmtCountdown,
 } from "@/lib/flow";
@@ -217,7 +217,13 @@ function RoomNode({ room, zone, boostActive, onTap }: { room: FlowRoom; zone: Fl
   const why = boostActive ? null : whyNotReaching(room, zone);
   const below = room.temp != null && room.temp < room.active_target;
   const tone: NodeTone = boostActive ? "lit" : room.temp == null ? "warn" : below && why ? "warn" : below ? "lit" : "off";
-  const valves = room.trvs.map(t => `${t.name} ${t.valve_pct ?? "?"}%${t.connected ? "" : " (offline)"}`).join(" · ");
+  const gatewayOf = (t: FlowTrv) => t.gateway_name ?? t.gateway_ip ?? null;
+  const gateways = Array.from(new Set(room.trvs.map(gatewayOf).filter(g => g != null)));
+  const sharedGateway = gateways.length === 1 ? gateways[0] : null;
+  const valves = room.trvs.map(t => {
+    const gw = gatewayOf(t);
+    return `${t.name} ${t.valve_pct ?? "?"}%${t.connected ? "" : " (offline)"}${gateways.length > 1 && gw ? ` (${gw})` : ""}`;
+  }).join(" · ");
   return (
     <FlowNode
       title={room.name}
@@ -231,6 +237,7 @@ function RoomNode({ room, zone, boostActive, onTap }: { room: FlowRoom; zone: Fl
         {room.eta_min != null && below && <> · ~{room.eta_min} min to target</>}
         <br />
         {valves || "No valves"}
+        {sharedGateway && <span className="text-xs text-muted-foreground"> · via {sharedGateway}</span>}
         {why && (
           <span className="mt-1 flex items-start gap-1.5 text-amber-300">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
