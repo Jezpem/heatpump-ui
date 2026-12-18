@@ -42,6 +42,20 @@ export const api = {
   saveConfig: (config: object) =>
     apiFetch("/api/config", { method: "POST", body: JSON.stringify({ config }) }),
 
+  /** Merge allow-listed global settings without replacing the whole config */
+  patchConfig: (fields: Record<string, unknown>) =>
+    apiFetch("/api/config", { method: "PATCH", body: JSON.stringify({ fields }) }),
+
+  /** Merge allow-listed fields into one room's config */
+  patchRoom: (roomName: string, fields: Record<string, unknown>) =>
+    apiFetch(`/api/config/rooms/${encodeURIComponent(roomName)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ fields }),
+    }),
+
+  /** Control chain: which rule decides each zone and room, and what happens next */
+  flow: () => apiFetch("/api/flow"),
+
   /** Force an immediate AI cycle */
   cycle: () => apiFetch("/api/cycle", { method: "POST" }),
 
