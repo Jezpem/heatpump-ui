@@ -217,6 +217,9 @@ function RoomNode({ room, zone, boostActive, onTap }: { room: FlowRoom; zone: Fl
   const why = boostActive ? null : whyNotReaching(room, zone);
   const below = room.temp != null && room.temp < room.active_target;
   const tone: NodeTone = boostActive ? "lit" : room.temp == null ? "warn" : below && why ? "warn" : below ? "lit" : "off";
+  // Drawing heat: the zone is calling for heat and at least one valve is open
+  // past the room's minimum position.
+  const drawingHeat = !!zone?.on && room.trvs.some(t => t.valve_pct != null && t.valve_pct > room.config.min_pos_pct);
   const gatewayOf = (t: FlowTrv) => t.gateway_name ?? t.gateway_ip ?? null;
   const gateways = Array.from(new Set(room.trvs.map(gatewayOf).filter(g => g != null)));
   const sharedGateway = gateways.length === 1 ? gateways[0] : null;
@@ -229,9 +232,16 @@ function RoomNode({ room, zone, boostActive, onTap }: { room: FlowRoom; zone: Fl
       title={room.name}
       tone={tone}
       onTap={onTap}
-      badge={<Pill tone={room.temp == null ? "warn" : below ? "info" : "on"}>
-        {fmtTemp(room.temp)} / {room.active_target}°
-      </Pill>}
+      badge={<>
+        {drawingHeat && (
+          <span role="img" aria-label="Drawing heat" title="Drawing heat" className="inline-flex shrink-0">
+            <Flame size={14} className="text-orange-400" aria-hidden="true" />
+          </span>
+        )}
+        <Pill tone={room.temp == null ? "warn" : below ? "info" : "on"}>
+          {fmtTemp(room.temp)} / {room.active_target}°
+        </Pill>
+      </>}
       subtitle={<>
         <span className="text-foreground">{ROOM_STEP_LABEL[room.control.step]}</span> · {room.phase}
         {room.eta_min != null && below && <> · ~{room.eta_min} min to target</>}
