@@ -37,6 +37,31 @@ export type RoomConfig = {
   night_start: string;
   night_end: string;
   nest_idle_temp_c: number;
+  /** Nanit baby (uid or name) whose camera sits at the cot; "" for none */
+  nanit_baby: string;
+};
+
+/** Label the loop records in temp_source when a Nanit reading is in use. */
+export const NANIT_SOURCE = "Nanit at cot";
+
+export type NanitBaby = { baby_uid: string; baby_name: string; camera_uid: string };
+
+export type NanitReading = NanitBaby & {
+  temperature_c: number | null;
+  humidity_pct: number | null;
+  sensor_ts: string | null;
+  ts: string;
+  error: string | null;
+};
+
+export type NanitStatus = {
+  configured: boolean;
+  logged_in_at: string | null;
+  babies: NanitBaby[];
+  readings: NanitReading[];
+  auth_failed: boolean;
+  last_error: string;
+  fetched_at: string | null;
 };
 
 export type RoomBoost = { active: boolean; until: string | null; minutes: number | null };

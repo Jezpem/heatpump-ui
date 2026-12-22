@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { RoomStatus, TrvDetail } from "@/lib/supabase";
+import type { NanitBaby, NanitStatus } from "@/lib/flow";
 
 // ── Shared form helpers ───────────────────────────────────────────────────────
 function NumInput({ label, value, onChange, step = 1, min, max }: {
@@ -716,7 +717,225 @@ function ConnectionSettings() {
           </Button>
         </div>
       </section>
+
+      {/* Nanit */}
+      <NanitSettings />
     </div>
+  );
+}
+
+// ── Nanit (baby monitor) ──────────────────────────────────────────────────────
+
+function fmtDateTime(ts: string | null | undefined) {
+  if (!ts) return "—";
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return ts;
+  return d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
+}
+
+function NanitSettings() {
+  const [status, setStatus] = useState<NanitStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // Login form. The password only lives in this component's state until the
+  // request is answered; the backend keeps tokens, never the credentials.
+  const [showForm, setShowForm] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [mfaToken, setMfaToken] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [justLoggedIn, setJustLoggedIn] = useState<NanitBaby[] | null>(null);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const s: NanitStatus = await api.nanit();
+      setStatus(s);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Failed to load Nanit status");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  function finishLogin(babies: NanitBaby[]) {
+    setPassword("");
+    setMfaToken("");
+    setMfaCode("");
+    setShowForm(false);
+    setJustLoggedIn(babies);
+    load();
+  }
+
+  async function submitLogin() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.nanitLogin(email.trim(), password);
+      if (res.mfa_required) {
+        setMfaToken(res.mfa_token);
+      } else {
+        finishLogin(res.babies);
+      }
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Login failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitMfa() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.nanitMfa(email.trim(), password, mfaToken, mfaCode.trim());
+      finishLogin(res.babies);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "MFA failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function forget() {
+    if (!window.confirm("Forget the Nanit login? Rooms using a Nanit camera will fall back to their TRVs.")) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.nanitLogout();
+      setJustLoggedIn(null);
+      await load();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Could not forget the login");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const connected = !!status?.configured && !status.auth_failed;
+  const badge = loading ? null
+    : !status?.configured ? <Badge variant="outline" className="text-red-400 border-red-500/30">Not configured</Badge>
+    : status.auth_failed ? <Badge variant="outline" className="text-red-400 border-red-500/30">Auth failed</Badge>
+    : <Badge variant="outline" className="text-green-400 border-green-500/30">Connected</Badge>;
+  const formOpen = showForm || (!loading && (!status?.configured || !!status?.auth_failed));
+  const inputCls = "w-full rounded-md border border-border/50 bg-background px-2.5 py-1.5 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring";
+
+  return (
+    <section className="rounded-xl border border-border/50 bg-card p-4 space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="font-medium text-sm">Nanit baby monitor</h2>
+        <div className="flex items-center gap-2">
+          {badge}
+          <Button size="sm" variant="outline" onClick={load} className="h-7 w-7 p-0" aria-label="Refresh Nanit status">
+            <RefreshCw className="h-3 w-3" />
+          </Button>
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Reads the temperature at the cot from each Nanit camera. Pick the camera for a room from its sheet on the Flow page.
+        Only the login tokens are stored; your email and password are not.
+      </p>
+
+      {error && <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300 break-words">{error}</div>}
+
+      {loading && <div className="h-12 rounded-lg bg-muted/30 animate-pulse" />}
+
+      {status?.configured && status.auth_failed && status.last_error && (
+        <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300 break-words">{status.last_error}</div>
+      )}
+
+      {connected && (
+        <div className="space-y-2">
+          <p className="text-xs text-muted-foreground">
+            Logged in {status.logged_in_at ? fmtDateTime(status.logged_in_at) : "via the server token"}
+            {status.fetched_at && <> · last reading {fmtDateTime(status.fetched_at)}</>}
+          </p>
+          {status.readings.length === 0 ? (
+            <p className="text-xs text-amber-400">
+              {status.last_error || "No readings yet — the first poll runs within a few minutes."}
+            </p>
+          ) : (
+            <div className="rounded-lg border border-border/40 overflow-hidden divide-y divide-border/30">
+              {status.readings.map(r => (
+                <div key={r.baby_uid} className="flex items-center justify-between px-3 py-2 text-xs gap-3">
+                  <div className="min-w-0">
+                    <span className="font-medium">{r.baby_name || r.baby_uid}</span>
+                    {r.error && <span className="block text-red-400 break-words">{r.error}</span>}
+                  </div>
+                  <span className={`flex-shrink-0 ${r.temperature_c != null ? "text-foreground/80" : "text-muted-foreground/50"}`}>
+                    {r.temperature_c != null ? `${r.temperature_c.toFixed(1)}°` : "no temp"}
+                    {r.humidity_pct != null && <> · {Math.round(r.humidity_pct)}%</>}
+                    {r.ts && <span className="text-muted-foreground"> · {fmtTs(r.ts)}</span>}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {justLoggedIn && (
+        <div className="rounded-lg border border-green-500/20 bg-green-500/10 px-3 py-2 text-xs text-green-300">
+          Logged in. Cameras on this account:{" "}
+          {justLoggedIn.length === 0 ? "none" : justLoggedIn.map(b => b.baby_name || b.baby_uid).join(", ")}.
+        </div>
+      )}
+
+      {formOpen && (
+        <div className="space-y-3">
+          {!mfaToken ? (
+            <>
+              <TextInput label="Nanit email" value={email} onChange={setEmail} type="email" placeholder="you@example.com" />
+              <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                Nanit password
+                <input type="password" value={password} autoComplete="current-password"
+                  onChange={e => setPassword(e.target.value)}
+                  onKeyDown={e => { if (e.key === "Enter" && email && password && !busy) submitLogin(); }}
+                  className={inputCls} />
+              </label>
+              <div className="flex justify-end gap-2">
+                {status?.configured && (
+                  <Button size="sm" variant="outline" onClick={() => setShowForm(false)} disabled={busy} className="h-8">Cancel</Button>
+                )}
+                <Button size="sm" onClick={submitLogin} disabled={busy || !email.trim() || !password} className="h-8 gap-1">
+                  {busy ? <><RefreshCw className="h-3 w-3 animate-spin" /> Logging in…</> : "Log in"}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="text-xs text-muted-foreground">
+                Nanit has sent a verification code (app, SMS or email). Enter the newest one.
+              </p>
+              <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                Verification code
+                <input type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]*" maxLength={8}
+                  value={mfaCode} onChange={e => setMfaCode(e.target.value)}
+                  onKeyDown={e => { if (e.key === "Enter" && mfaCode.trim() && !busy) submitMfa(); }}
+                  className={`${inputCls} tracking-[0.3em] text-base`} />
+              </label>
+              <div className="flex justify-end gap-2">
+                <Button size="sm" variant="outline" onClick={() => { setMfaToken(""); setMfaCode(""); }} disabled={busy} className="h-8">Back</Button>
+                <Button size="sm" onClick={submitMfa} disabled={busy || !mfaCode.trim()} className="h-8 gap-1">
+                  {busy ? <><RefreshCw className="h-3 w-3 animate-spin" /> Verifying…</> : "Verify"}
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {status?.configured && !formOpen && (
+        <div className="flex justify-end gap-2">
+          <Button size="sm" variant="outline" onClick={forget} disabled={busy} className="h-8">Forget login</Button>
+          <Button size="sm" variant="outline" onClick={() => { setJustLoggedIn(null); setShowForm(true); }} disabled={busy} className="h-8">Log in again</Button>
+        </div>
+      )}
+    </section>
   );
 }
 

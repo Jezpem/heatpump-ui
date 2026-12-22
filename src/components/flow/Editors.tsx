@@ -1,10 +1,10 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { Sheet, Stepper, TimeField } from "./Sheet";
-import { fmtTime, type FlowData, type FlowRoom, type FlowZone } from "@/lib/flow";
+import { fmtTime, NANIT_SOURCE, type FlowData, type FlowRoom, type FlowZone, type NanitBaby, type NanitStatus } from "@/lib/flow";
 
 function useSave(onSaved: () => void) {
   const [busy, setBusy] = useState(false);
@@ -69,12 +69,59 @@ function BoostRow({ room, onSaved }: { room: FlowRoom; onSaved: () => void }) {
   );
 }
 
+/** Which Nanit camera, if any, reads this room's temperature at the cot. */
+function NanitCameraField({ value, onChange, nanit }: {
+  value: string; onChange: (v: string) => void; nanit: NanitStatus | null | "loading";
+}) {
+  const babies: NanitBaby[] = nanit && nanit !== "loading" ? nanit.babies : [];
+  // The loop matches nanit_baby by uid or name; show whichever baby that is.
+  const cur = value.trim().toLowerCase();
+  const match = babies.find(b => b.baby_uid.toLowerCase() === cur || b.baby_name.toLowerCase() === cur);
+  const selected = match?.baby_uid ?? value;
+  const unknown = value && !match;
+  return (
+    <div className="py-2">
+      <label className="flex items-center justify-between text-sm">
+        <span>Nanit camera</span>
+        <select
+          value={selected}
+          onChange={e => onChange(e.target.value)}
+          className="h-11 max-w-[60%] rounded-lg border border-border/60 bg-card px-3 text-base"
+        >
+          <option value="">None</option>
+          {babies.map(b => (
+            <option key={b.baby_uid} value={b.baby_uid}>{b.baby_name || b.baby_uid}</option>
+          ))}
+          {unknown && <option value={value}>{value}</option>}
+        </select>
+      </label>
+      <p className="text-xs text-muted-foreground mt-1">
+        {nanit === "loading" ? "Loading Nanit…"
+          : nanit == null ? "Could not reach Nanit status."
+          : !nanit.configured ? "Not logged in to Nanit. Log in under Settings → Connections to pick a camera."
+          : nanit.auth_failed ? "Nanit login has expired. Log in again under Settings → Connections."
+          : selected ? "The camera's temperature replaces the TRV average while its reading is fresh."
+          : "Use the camera's cot temperature instead of the TRV average."}
+      </p>
+    </div>
+  );
+}
+
 /** Edit the targets and limits of one room. Saves only the changed fields. */
 export function RoomEditor({ room, open, onClose, onSaved }: {
   room: FlowRoom | null; open: boolean; onClose: () => void; onSaved: () => void;
 }) {
   const [draft, setDraft] = useState<FlowRoom["config"] | null>(null);
+  const [nanit, setNanit] = useState<NanitStatus | null | "loading">("loading");
   const { busy, error, run } = useSave(() => { onSaved(); onClose(); });
+  // Refetch each time the sheet opens; the previous answer stays on screen meanwhile.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    api.nanit().then((s: NanitStatus) => { if (!cancelled) setNanit(s); })
+      .catch(() => { if (!cancelled) setNanit(null); });
+    return () => { cancelled = true; };
+  }, [open]);
   if (!room) return null;
   const cfg = draft ?? room.config;
   const set = (k: keyof FlowRoom["config"], v: number | string) => setDraft({ ...cfg, [k]: v });
@@ -90,7 +137,8 @@ export function RoomEditor({ room, open, onClose, onSaved }: {
   return (
     <Sheet open={open} title={room.name} onClose={() => { setDraft(null); onClose(); }}>
       <p className="text-xs text-muted-foreground mb-2">
-        Now {room.temp == null ? "unreadable" : `${room.temp.toFixed(1)}°C`}, aiming for {room.active_target}°C.
+        Now {room.temp == null ? "unreadable" : `${room.temp.toFixed(1)}°C`}
+        {room.temp_source === NANIT_SOURCE && " from the Nanit at the cot"}, aiming for {room.active_target}°C.
         Changes take effect on the next cycle, which runs straight after saving.
       </p>
       <BoostRow room={room} onSaved={onSaved} />
@@ -110,6 +158,9 @@ export function RoomEditor({ room, open, onClose, onSaved }: {
       {bedroom && <TimeField label="Park valves at" value={cfg.park_time} onChange={v => set("park_time", v)} />}
       <TimeField label="Night starts" value={cfg.night_start} onChange={v => set("night_start", v)} />
       <TimeField label="Night ends" value={cfg.night_end} onChange={v => set("night_end", v)} />
+
+      <h3 className="text-[11px] uppercase tracking-wide text-muted-foreground mt-3">Sensor</h3>
+      <NanitCameraField value={cfg.nanit_baby ?? ""} onChange={v => set("nanit_baby", v)} nanit={nanit} />
 
       <SaveRow busy={busy} error={error} onSave={() => {
         const fields = changed();

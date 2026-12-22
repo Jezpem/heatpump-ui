@@ -9,7 +9,7 @@ import { FlowNode, Connector, Pill, type NodeTone } from "./FlowNode";
 import { RoomEditor, AutomationEditor, ZoneEditor } from "./Editors";
 import {
   type FlowData, type FlowRoom, type FlowTrv, type FlowZone,
-  ZONE_STEP_LABEL, ROOM_STEP_LABEL, zoneStepBlocksHeat, whyNotReaching,
+  ZONE_STEP_LABEL, ROOM_STEP_LABEL, NANIT_SOURCE, zoneStepBlocksHeat, whyNotReaching,
   fmtTemp, fmtTime, fmtCountdown,
 } from "@/lib/flow";
 
@@ -247,6 +247,7 @@ function RoomNode({ room, zone, boostActive, onTap }: { room: FlowRoom; zone: Fl
       subtitle={<>
         <span className="text-foreground">{ROOM_STEP_LABEL[room.control.step]}</span> · {room.phase}
         {room.eta_min != null && below && <> · ~{room.eta_min} min to target</>}
+        {room.temp_source === NANIT_SOURCE && <> · <span className="text-blue-300">Nanit at cot</span></>}
         <br />
         {valves || "No valves"}
         {sharedGateway && <span className="text-xs text-muted-foreground"> · via {sharedGateway}</span>}

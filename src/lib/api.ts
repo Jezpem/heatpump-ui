@@ -126,6 +126,21 @@ export const api = {
   saveShellySettings: (body: { gateway_ips?: string[]; trv_mapping?: Record<string, unknown> }) =>
     apiFetch("/api/settings/shelly", { method: "POST", body: JSON.stringify(body) }),
 
+  // ── Nanit ────────────────────────────────────────────────────────────────
+  /** Status, babies and the latest cot reading per baby */
+  nanit: () => apiFetch("/api/nanit"),
+  /** Step 1: email + password. Returns {mfa_required, mfa_token?} or {mfa_required:false, babies} */
+  nanitLogin: (email: string, password: string) =>
+    apiFetch("/api/nanit/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+  /** Step 2 for MFA accounts: same credentials plus the token from step 1 and the code */
+  nanitMfa: (email: string, password: string, mfaToken: string, mfaCode: string) =>
+    apiFetch("/api/nanit/mfa", {
+      method: "POST",
+      body: JSON.stringify({ email, password, mfa_token: mfaToken, mfa_code: mfaCode }),
+    }),
+  /** Forget the stored Nanit tokens */
+  nanitLogout: () => apiFetch("/api/nanit/login", { method: "DELETE" }),
+
   // ── Diagnostics ──────────────────────────────────────────────────────────
   diagnostics: () => apiFetch("/api/diagnostics"),
 
