@@ -4,7 +4,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { Sheet, Stepper, TimeField } from "./Sheet";
-import type { FlowData, FlowRoom, FlowZone } from "@/lib/flow";
+import { fmtTime, type FlowData, type FlowRoom, type FlowZone } from "@/lib/flow";
 
 function useSave(onSaved: () => void) {
   const [busy, setBusy] = useState(false);
@@ -36,6 +36,39 @@ function SaveRow({ busy, error, onSave, label = "Save" }: { busy: boolean; error
   );
 }
 
+/** Boost one room for a fixed time: its valves to 100% and its zone called for heat. */
+function BoostRow({ room, onSaved }: { room: FlowRoom; onSaved: () => void }) {
+  const { busy, error, run } = useSave(onSaved);
+  const active = room.boost?.active ?? false;
+  return (
+    <div className="mt-3">
+      <h3 className="text-[11px] uppercase tracking-wide text-muted-foreground">Boost this room</h3>
+      <p className="text-xs text-muted-foreground mt-1 mb-2">
+        {active
+          ? `Boosting until ${fmtTime(room.boost.until)} — valves at 100%, zone called for heat. Other rooms are not affected.`
+          : "Valves to 100% and the zone called for heat, even at night. Other rooms keep their own positions; the boost ends early if the room goes 1°C over its ceiling."}
+      </p>
+      {error && <p className="text-xs text-red-400 mb-2 break-words">{error}</p>}
+      {active ? (
+        <Button variant="outline" className="w-full h-11" disabled={busy}
+          onClick={() => run(() => api.stopRoomBoost(room.name))}>
+          {busy && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+          Stop boost
+        </Button>
+      ) : (
+        <div className="grid grid-cols-3 gap-2">
+          {[30, 60, 90].map(m => (
+            <Button key={m} variant="outline" className="h-11" disabled={busy}
+              onClick={() => run(() => api.boostRoom(room.name, m))}>
+              {m} min
+            </Button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Edit the targets and limits of one room. Saves only the changed fields. */
 export function RoomEditor({ room, open, onClose, onSaved }: {
   room: FlowRoom | null; open: boolean; onClose: () => void; onSaved: () => void;
@@ -60,6 +93,7 @@ export function RoomEditor({ room, open, onClose, onSaved }: {
         Now {room.temp == null ? "unreadable" : `${room.temp.toFixed(1)}°C`}, aiming for {room.active_target}°C.
         Changes take effect on the next cycle, which runs straight after saving.
       </p>
+      <BoostRow room={room} onSaved={onSaved} />
       <h3 className="text-[11px] uppercase tracking-wide text-muted-foreground mt-3">Targets</h3>
       <Stepper label="Night target" value={cfg.target_temp_c} onChange={v => set("target_temp_c", v)} min={5} max={cfg.max_temp_c} unit="°" />
       <Stepper label="Day target" value={cfg.day_target_temp_c} onChange={v => set("day_target_temp_c", v)} min={5} max={cfg.max_temp_c} unit="°" />

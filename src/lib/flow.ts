@@ -3,11 +3,11 @@
  */
 
 export type ZoneStep =
-  | "boost" | "ceiling" | "hysteresis" | "guard_unreadable" | "idle_floor"
+  | "boost" | "room_boost" | "ceiling" | "hysteresis" | "guard_unreadable" | "idle_floor"
   | "ai" | "fallback" | "hold_last" | "none";
 
 export type RoomStep =
-  | "boost" | "night_park" | "manual_hold" | "guard_cap" | "ceiling"
+  | "boost" | "room_boost" | "night_park" | "manual_hold" | "guard_cap" | "ceiling"
   | "manual_full_open" | "valve_test" | "ai" | "fallback" | "none";
 
 export type ZoneControl = { step: ZoneStep; cause_room: string | null; detail: string };
@@ -39,8 +39,11 @@ export type RoomConfig = {
   nest_idle_temp_c: number;
 };
 
+export type RoomBoost = { active: boolean; until: string | null; minutes: number | null };
+
 export type FlowRoom = {
   name: string;
+  boost: RoomBoost;
   enabled: boolean;
   room_type: "bedroom" | "living" | "zone_only";
   zone: string;
@@ -68,7 +71,7 @@ export type FlowZone = {
 
 export type FlowEvent = {
   at: string | null;
-  kind: "cycle" | "park" | "night_start" | "night_end" | "hold_end" | "hysteresis" | "boost";
+  kind: "cycle" | "park" | "night_start" | "night_end" | "hold_end" | "hysteresis" | "boost" | "boost_end";
   room: string | null;
   text: string;
 };
@@ -93,6 +96,7 @@ export type FlowData = {
 
 export const ZONE_STEP_LABEL: Record<ZoneStep, string> = {
   boost: "Boost",
+  room_boost: "Room boost",
   ceiling: "Ceiling reached",
   hysteresis: "Cooling after ceiling",
   guard_unreadable: "Room unreadable",
@@ -105,6 +109,7 @@ export const ZONE_STEP_LABEL: Record<ZoneStep, string> = {
 
 export const ROOM_STEP_LABEL: Record<RoomStep, string> = {
   boost: "Boost",
+  room_boost: "Boosting",
   night_park: "Parked for the night",
   manual_hold: "Manual hold",
   guard_cap: "Unreadable, capped",

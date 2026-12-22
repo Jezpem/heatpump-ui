@@ -70,6 +70,17 @@ export const api = {
   stopBoost: () =>
     apiFetch("/api/boost/stop", { method: "POST", body: JSON.stringify({ source: "overview-ui" }) }),
 
+  /** Boost one room: its valves to 100% and its zone called for heat for `minutes` */
+  boostRoom: (roomName: string, minutes: number) =>
+    apiFetch(`/api/rooms/${encodeURIComponent(roomName)}/boost`, {
+      method: "POST",
+      body: JSON.stringify({ minutes, source: "flow-ui" }),
+    }),
+
+  /** End a room's boost; at night its valves re-park on the next cycle */
+  stopRoomBoost: (roomName: string) =>
+    apiFetch(`/api/rooms/${encodeURIComponent(roomName)}/boost`, { method: "DELETE" }),
+
   /** Set a TRV valve position */
   setValve: (deviceId: string, positionPct: number, label = "", cloudId = "") =>
     apiFetch("/api/valve", {

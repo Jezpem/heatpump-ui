@@ -214,9 +214,10 @@ function ZoneNode({ zone, tone, onTap, boostActive }: { zone: FlowZone; tone: No
 }
 
 function RoomNode({ room, zone, boostActive, onTap }: { room: FlowRoom; zone: FlowZone | undefined; boostActive: boolean; onTap: () => void }) {
-  const why = boostActive ? null : whyNotReaching(room, zone);
+  const roomBoost = room.boost?.active ?? false;
+  const why = boostActive || roomBoost ? null : whyNotReaching(room, zone);
   const below = room.temp != null && room.temp < room.active_target;
-  const tone: NodeTone = boostActive ? "lit" : room.temp == null ? "warn" : below && why ? "warn" : below ? "lit" : "off";
+  const tone: NodeTone = boostActive || roomBoost ? "lit" : room.temp == null ? "warn" : below && why ? "warn" : below ? "lit" : "off";
   // Drawing heat: the zone is calling for heat and at least one valve is open
   // past the room's minimum position.
   const drawingHeat = !!zone?.on && room.trvs.some(t => t.valve_pct != null && t.valve_pct > room.config.min_pos_pct);
@@ -233,6 +234,7 @@ function RoomNode({ room, zone, boostActive, onTap }: { room: FlowRoom; zone: Fl
       tone={tone}
       onTap={onTap}
       badge={<>
+        {roomBoost && <Pill tone="on">BOOST {fmtTime(room.boost.until)}</Pill>}
         {drawingHeat && (
           <span role="img" aria-label="Drawing heat" title="Drawing heat" className="inline-flex shrink-0">
             <Flame size={14} className="text-orange-400" aria-hidden="true" />
