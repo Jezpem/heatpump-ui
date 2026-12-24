@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { Flame, Cpu, Moon, Sun, Thermometer, Clock, Loader2, OctagonX, Play, AlertTriangle } from "lucide-react";
 import { api } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
@@ -79,6 +80,18 @@ export function FlowView() {
 
   return (
     <div className="max-w-md mx-auto">
+      {auto.nest_auth_failed && (
+        <Link href="/settings?tab=connections"
+          className="mb-3 flex items-start gap-2 rounded-xl border border-red-500/60 bg-red-500/15 px-4 py-3 text-sm text-red-200 hover:bg-red-500/20">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-red-400" />
+          <span>
+            <span className="font-semibold">Nest login expired — heating cannot be called.</span>{" "}
+            Re-authorise in Settings → Connections
+            {auto.nest_auth_error && <span className="block mt-1 text-xs text-red-300/80">{auto.nest_auth_error}</span>}
+          </span>
+        </Link>
+      )}
+
       {/* 1. Boost */}
       <FlowNode
         icon={<Flame className={`h-5 w-5 ${boostActive ? "text-orange-400" : "text-muted-foreground"}`} />}

@@ -4,7 +4,7 @@
 
 export type ZoneStep =
   | "boost" | "room_boost" | "ceiling" | "hysteresis" | "guard_unreadable" | "idle_floor"
-  | "ai" | "fallback" | "hold_last" | "none";
+  | "ai" | "fallback" | "hold_last" | "nest_auth_failed" | "none";
 
 export type RoomStep =
   | "boost" | "room_boost" | "night_park" | "manual_hold" | "guard_cap" | "ceiling"
@@ -111,6 +111,7 @@ export type FlowData = {
     poll_interval_min: number;
     night_nest_c: number | null;
     nest_auth_failed: boolean;
+    nest_auth_error: string;
     last_reasoning: string;
   };
   time: { now_local: string; is_night: boolean; tz: string };
@@ -129,6 +130,7 @@ export const ZONE_STEP_LABEL: Record<ZoneStep, string> = {
   ai: "AI decision",
   fallback: "Fallback rules",
   hold_last: "Holding last setting",
+  nest_auth_failed: "Nest login expired",
   none: "No decision yet",
 };
 
@@ -148,7 +150,7 @@ export const ROOM_STEP_LABEL: Record<RoomStep, string> = {
 
 /** A zone step that is stopping heat rather than requesting it. */
 export function zoneStepBlocksHeat(step: ZoneStep): boolean {
-  return step === "ceiling" || step === "hysteresis" || step === "guard_unreadable";
+  return step === "ceiling" || step === "hysteresis" || step === "guard_unreadable" || step === "nest_auth_failed";
 }
 
 /**
@@ -163,6 +165,9 @@ export function whyNotReaching(room: FlowRoom, zone: FlowZone | undefined): stri
 
   if (zone && zoneStepBlocksHeat(zone.control.step)) {
     const cause = zone.control.cause_room;
+    if (zone.control.step === "nest_auth_failed") {
+      return "The Nest login has expired, so no zone can be called for heat. Re-authorise in Settings → Connections.";
+    }
     if (zone.control.step === "guard_unreadable") {
       return cause && cause !== room.name
         ? `Zone ${zone.name} is held off because ${cause} has no temperature reading.`
