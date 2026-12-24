@@ -122,6 +122,11 @@ export const api = {
   nestSettings: () => apiFetch("/api/settings/nest"),
   saveNestSettings: (body: { project_id?: string; client_id?: string; client_secret?: string | null; refresh_token?: string | null }) =>
     apiFetch("/api/settings/nest", { method: "POST", body: JSON.stringify(body) }),
+  /** Google Partner Connections page to re-authorise Nest with the stored IDs */
+  nestAuthUrl: () => apiFetch("/api/nest/auth-url"),
+  /** Exchange the google.com URL Google redirected to (or its code) for new tokens */
+  nestAuthCode: (redirectUrl: string) =>
+    apiFetch("/api/nest/auth-code", { method: "POST", body: JSON.stringify({ redirect_url: redirectUrl }) }),
   shellySettings: () => apiFetch("/api/settings/shelly"),
   saveShellySettings: (body: { gateway_ips?: string[]; trv_mapping?: Record<string, unknown> }) =>
     apiFetch("/api/settings/shelly", { method: "POST", body: JSON.stringify(body) }),

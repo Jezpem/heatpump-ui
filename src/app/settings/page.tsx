@@ -1,9 +1,10 @@
 "use client";
-import { useEffect, useState, useCallback } from "react";
+import { Suspense, useEffect, useState, useCallback } from "react";
+import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
-import { Settings, Save, RefreshCw, ChevronDown, ChevronRight, Thermometer } from "lucide-react";
+import { Settings, Save, RefreshCw, ChevronDown, ChevronRight, Thermometer, ExternalLink } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { RoomStatus, TrvDetail } from "@/lib/supabase";
@@ -547,6 +548,18 @@ interface NestSettings {
   project_id: string; client_id: string;
   client_secret_masked: string; refresh_token_masked: string;
   has_client_secret: boolean; has_refresh_token: boolean; has_access_token: boolean;
+  access_token_expires_at: string | null; last_refresh_at: string | null; last_refresh_ok: boolean | null;
+  auth_failed_at: string | null; auth_error: string;
+}
+
+/** "3 min ago" / "in 52 min" relative to now; null when the timestamp is missing. */
+function relTime(iso: string | null | undefined, now: number): string | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso) - now;
+  if (Number.isNaN(ms)) return null;
+  const min = Math.round(Math.abs(ms) / 60_000);
+  const span = min < 60 ? `${min} min` : min < 60 * 48 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} d`;
+  return ms < 0 ? `${span} ago` : `in ${span}`;
 }
 
 interface ShellySettings {
@@ -567,6 +580,12 @@ function ConnectionSettings() {
   const [nestRefreshToken, setNestRefreshToken] = useState("");
   const [nestSaving, setNestSaving] = useState(false);
   const [nestSaved, setNestSaved] = useState(false);
+  // Nest re-authorisation: Google's consent page, then the google.com URL it lands on
+  const [nestAuthUrl, setNestAuthUrl] = useState<string | null>(null);
+  const [nestRedirectUrl, setNestRedirectUrl] = useState("");
+  const [nestReconnecting, setNestReconnecting] = useState(false);
+  const [nestReconnected, setNestReconnected] = useState<string[] | null>(null);
+  const [now, setNow] = useState(() => Date.now());
 
   // Shelly edit state
   const [gwIps, setGwIps] = useState("");
@@ -585,11 +604,31 @@ function ConnectionSettings() {
       setNestClientSecret("");
       setNestRefreshToken("");
       setGwIps((s.gateway_ips ?? []).join(", "));
+      setNow(Date.now());
+      // Needs saved project + client IDs; the backend says so with a 400.
+      setNestAuthUrl(n.project_id && n.client_id ? (await api.nestAuthUrl()).url : null);
     } catch (e: unknown) { setError(e instanceof Error ? e.message : "Failed to load"); }
     finally { setLoading(false); }
   }
 
   useEffect(() => { loadAll(); }, []);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+
+  async function reconnectNest() {
+    setNestReconnecting(true);
+    setError(null);
+    setNestReconnected(null);
+    try {
+      const res = await api.nestAuthCode(nestRedirectUrl.trim());
+      setNestReconnected(res.zones ?? []);
+      setNestRedirectUrl("");
+      await loadAll();
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : "Reconnect failed"); }
+    finally { setNestReconnecting(false); }
+  }
 
   async function saveNest() {
     setNestSaving(true);
@@ -633,13 +672,28 @@ function ConnectionSettings() {
         <div className="flex items-center justify-between">
           <h2 className="font-medium text-sm">Google Nest</h2>
           <div className="flex items-center gap-2">
-            {nest?.has_refresh_token ? (
+            {nest?.auth_failed_at ? (
+              <Badge variant="outline" className="text-red-400 border-red-500/30">Login expired</Badge>
+            ) : nest?.has_refresh_token ? (
               <Badge variant="outline" className="text-green-400 border-green-500/30">Connected</Badge>
             ) : (
               <Badge variant="outline" className="text-red-400 border-red-500/30">Not configured</Badge>
             )}
           </div>
         </div>
+
+        {nest?.auth_failed_at ? (
+          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+            <span className="font-semibold">Nest login expired {relTime(nest.auth_failed_at, now)}</span> — heating cannot be called until Nest is re-authorised below.
+            {nest.auth_error && <span className="block mt-1 text-red-300/80">{nest.auth_error}</span>}
+          </div>
+        ) : nest?.has_refresh_token && (
+          <p className="text-xs text-muted-foreground">
+            Token {nest.last_refresh_ok === false ? "refresh failed" : "refreshed"} {relTime(nest.last_refresh_at, now) ?? "— never"}
+            {nest.access_token_expires_at && <> · expires {relTime(nest.access_token_expires_at, now)}</>}
+            {nest.last_refresh_at == null && " (refreshes automatically 5 min before expiry)"}
+          </p>
+        )}
 
         <div className="space-y-3">
           <TextInput label="Project ID" value={nestProjectId} onChange={setNestProjectId}
@@ -664,13 +718,34 @@ function ConnectionSettings() {
           </div>
         </div>
 
-        {nest?.has_refresh_token && nestProjectId && nestClientId && (
-          <div className="rounded-lg border border-blue-500/20 bg-blue-500/10 px-3 py-2 text-xs text-blue-300">
-            To re-authorize Nest, visit the{" "}
-            <a href={`https://nestservices.google.com/partnerconnections/${nestProjectId}/auth?redirect_uri=https://www.google.com&access_type=offline&prompt=consent&client_id=${nestClientId}&response_type=code&scope=https://www.googleapis.com/auth/sdm.service`}
-              target="_blank" rel="noopener noreferrer" className="underline hover:text-blue-200">
-              Google authorization page
-            </a>, then paste the new refresh token above.
+        {nestAuthUrl && nest?.has_client_secret && (
+          <div className="rounded-lg border border-blue-500/20 bg-blue-500/10 px-3 py-2.5 space-y-2 text-xs text-blue-300">
+            <p>
+              Re-authorise opens Google&apos;s consent page in a new tab. Approve, then copy the google.com address it
+              lands on (it contains <code>?code=</code>) and paste it here.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <a href={nestAuthUrl} target="_blank" rel="noopener noreferrer"
+                className={buttonVariants({ size: "sm", variant: "outline", className: "h-8 gap-1 text-foreground" })}>
+                <ExternalLink className="h-3 w-3" /> Re-authorise Nest
+              </a>
+            </div>
+            <div className="flex gap-2">
+              <input type="text" value={nestRedirectUrl} placeholder="https://www.google.com/?code=…"
+                onChange={e => setNestRedirectUrl(e.target.value)}
+                className="min-w-0 flex-1 rounded-md border border-border/50 bg-background px-2.5 py-1.5 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring" />
+              <Button size="sm" onClick={reconnectNest} disabled={nestReconnecting || !nestRedirectUrl.trim()} className="h-8 gap-1">
+                {nestReconnecting ? <RefreshCw className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+                {nestReconnecting ? "Reconnecting…" : "Reconnect"}
+              </Button>
+            </div>
+            {nestReconnected && (
+              <p className="text-green-400">
+                Nest reconnected. {nestReconnected.length
+                  ? `Zones found: ${nestReconnected.join(", ")}.`
+                  : "No thermostats were returned — check the device was selected on the consent page."}
+              </p>
+            )}
           </div>
         )}
 
@@ -940,6 +1015,30 @@ function NanitSettings() {
 }
 
 // ── Main page ─────────────────────────────────────────────────────────────────
+function SettingsTabs() {
+  // /settings?tab=connections opens that tab (the flow page's Nest banner links here).
+  const initialTab = useSearchParams().get("tab") ?? "heating";
+  return (
+    <Tabs defaultValue={initialTab}>
+      <TabsList className="mb-5">
+        <TabsTrigger value="heating">Heating</TabsTrigger>
+        <TabsTrigger value="connections">Connections</TabsTrigger>
+        <TabsTrigger value="diagnostics">Diagnostics</TabsTrigger>
+        <TabsTrigger value="valves">Valve Test</TabsTrigger>
+        <TabsTrigger value="cameras">Cameras</TabsTrigger>
+        <TabsTrigger value="ai">AI</TabsTrigger>
+      </TabsList>
+
+      <TabsContent value="heating"><HeatingConfig /></TabsContent>
+      <TabsContent value="connections"><ConnectionSettings /></TabsContent>
+      <TabsContent value="diagnostics"><Diagnostics /></TabsContent>
+      <TabsContent value="valves"><ValveTest /></TabsContent>
+      <TabsContent value="cameras"><CameraSettings /></TabsContent>
+      <TabsContent value="ai"><AiSettings /></TabsContent>
+    </Tabs>
+  );
+}
+
 export default function SettingsPage() {
   return (
     <div>
@@ -947,24 +1046,9 @@ export default function SettingsPage() {
         <Settings className="h-5 w-5 text-muted-foreground" />
         <h1 className="font-semibold text-lg">Settings</h1>
       </div>
-
-      <Tabs defaultValue="heating">
-        <TabsList className="mb-5">
-          <TabsTrigger value="heating">Heating</TabsTrigger>
-          <TabsTrigger value="connections">Connections</TabsTrigger>
-          <TabsTrigger value="diagnostics">Diagnostics</TabsTrigger>
-          <TabsTrigger value="valves">Valve Test</TabsTrigger>
-          <TabsTrigger value="cameras">Cameras</TabsTrigger>
-          <TabsTrigger value="ai">AI</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="heating"><HeatingConfig /></TabsContent>
-        <TabsContent value="connections"><ConnectionSettings /></TabsContent>
-        <TabsContent value="diagnostics"><Diagnostics /></TabsContent>
-        <TabsContent value="valves"><ValveTest /></TabsContent>
-        <TabsContent value="cameras"><CameraSettings /></TabsContent>
-        <TabsContent value="ai"><AiSettings /></TabsContent>
-      </Tabs>
+      <Suspense>
+        <SettingsTabs />
+      </Suspense>
     </div>
   );
 }
